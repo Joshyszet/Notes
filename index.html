@@ -327,52 +327,96 @@
 
     renderNotes();
 
-    // MUSIC CONTROLS
-    function loadPlaylist(index, autoplay = true) {
-      currentPlaylist = (index + playlists.length) % playlists.length;
 
-      const url = new URL(
-        "https://www.youtube.com/embed/videoseries"
-      );
+// MUSIC CONTROLS
 
-      url.searchParams.set("list", playlists[currentPlaylist]);
-      url.searchParams.set("enablejsapi", "1");
-      url.searchParams.set("autoplay", autoplay ? "1" : "0");
-      url.searchParams.set("playsinline", "1");
-      url.searchParams.set("origin", location.origin);
+let player;
+let playerReady = false;
 
-      music.src = url.toString();
-      started = autoplay;
-      paused = false;
-    }
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player("music", {
+    events: {
+      onReady: function () {
+        playerReady = true;
+      },
 
-    function sendYouTubeCommand(func) {
-      music.contentWindow.postMessage(
-        JSON.stringify({
-          event: "command",
-          func,
-          args: []
-        }),
-        "https://www.youtube.com"
-      );
-    }
+      onStateChange: function (event) {
 
-    // Start the default playlist after the first click.
-    document.addEventListener("click", function startOnce() {
-      if (!started) {
-        loadPlaylist(currentPlaylist, true);
+        // Automatically play next playlist when current one ends
+        if (event.data === YT.PlayerState.ENDED) {
+          currentPlaylist++;
+
+          if (currentPlaylist >= playlists.length) {
+            currentPlaylist = 0;
+          }
+
+          loadPlaylist(currentPlaylist, true);
+        }
       }
-    }, { once: true });
+    }
+  });
+}
 
+function loadPlaylist(index, autoplay = true) {
+  currentPlaylist =
+    (index + playlists.length) % playlists.length;
+
+  started = autoplay;
+  paused = false;
+
+  if (playerReady) {
+    player.loadPlaylist({
+      list: playlists[currentPlaylist],
+      listType: "playlist"
+    });
+    
+    if (!autoplay) {
+      player.pauseVideo();
+    }
+  }
+}
+
+function sendYouTubeCommand(func) {
+  if (!playerReady) return;
+
+  if (func === "playVideo") {
+    player.playVideo();
+  }
+
+  if (func === "pauseVideo") {
+    player.pauseVideo();
+  }
+
+  if (func === "nextVideo") {
+    player.nextVideo();
+  }
+
+  if (func === "previousVideo") {
+    player.previousVideo();
+  }
+}
+
+// Load YouTube IFrame API
+const youtubeScript = document.createElement("script");
+youtubeScript.src = "https://www.youtube.com/iframe_api";
+document.head.appendChild(youtubeScript);
+
+// Start music after first click
+document.addEventListener("click", function startOnce() {
+  if (!started && playerReady) {
+    loadPlaylist(currentPlaylist, true);
+  }
+}, { once: true });
+
+// KEYBOARD SHORTCUTS
 
 document.addEventListener("keydown", event => {
+
   if (
     !event.ctrlKey ||
     event.altKey ||
     event.metaKey
-  ) {
-    return;
-  }
+  ) return;
 
   const target = event.target;
 
@@ -382,46 +426,38 @@ document.addEventListener("keydown", event => {
       target.isContentEditable ||
       ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
     )
-  ) {
-    return;
-  }
+  ) return;
 
   const key = event.key.toLowerCase();
 
+  // CTRL + P = PLAY / PAUSE
   if (key === "p") {
     event.preventDefault();
 
+    if (!playerReady) return;
+
     if (!started) {
       loadPlaylist(currentPlaylist, true);
       return;
     }
 
-    sendYouTubeCommand(paused ? "playVideo" : "pauseVideo");
+    sendYouTubeCommand(
+      paused ? "playVideo" : "pauseVideo"
+    );
+
     paused = !paused;
   }
 
+  // CTRL + RIGHT = NEXT PLAYLIST
   if (key === "arrowright") {
     event.preventDefault();
-
-    if (!started) {
-      loadPlaylist(currentPlaylist, true);
-      return;
-    }
-
-    sendYouTubeCommand("nextVideo");
-    paused = false;
+    loadPlaylist(currentPlaylist + 1, true);
   }
 
+  // CTRL + LEFT = PREVIOUS PLAYLIST
   if (key === "arrowleft") {
     event.preventDefault();
-
-    if (!started) {
-      loadPlaylist(currentPlaylist, true);
-      return;
-    }
-
-    sendYouTubeCommand("previousVideo");
-    paused = false;
+    loadPlaylist(currentPlaylist - 1, true);
   }
 });
   </script>
